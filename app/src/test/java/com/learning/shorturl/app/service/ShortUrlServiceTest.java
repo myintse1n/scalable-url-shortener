@@ -1,0 +1,203 @@
+package com.learning.shorturl.app.service;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+import java.time.LocalDateTime;
+import java.util.Optional;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
+import com.learning.shorturl.app.model.dto.request.CreateShortUrlRequest;
+import com.learning.shorturl.app.model.dto.response.ShortUrlResponse;
+import com.learning.shorturl.app.model.entity.ShortUrl;
+import com.learning.shorturl.app.repository.ShortUrlRepository;
+import com.learning.shorturl.app.utils.encoder.RandomCodeGenerator;
+import com.learning.shorturl.app.utils.exceptions.ShortCodeGenerationException;
+import com.learning.shorturl.app.utils.exceptions.ShortUrlExpiredException;
+import com.learning.shorturl.app.utils.exceptions.ShortUrlNotFoundException;
+
+@ExtendWith(MockitoExtension.class)
+class ShortUrlServiceTest {
+
+    private static final String BASE_URL = "http://localhost:8080";
+    private static final String ORIGINAL_URL = "https://example.com/very/long/path";
+
+    @Mock
+    private ShortUrlRepository shortUrlRepo;
+
+    @Mock
+    private RandomCodeGenerator codeGenerator;
+
+    @InjectMocks
+    private ShortUrlService shortUrlService;
+
+    @BeforeEach
+    void setUp() {
+        // @Value is not applied without Spring, so set the field manually
+        ReflectionTestUtils.setField(shortUrlService, "baseUrl", BASE_URL);
+    }
+
+    // ---------- helpers ----------
+
+    private ShortUrl entity(String code, LocalDateTime expireAt) {
+        ShortUrl s = new ShortUrl();
+        s.setId(1L);
+        s.setOriginalUrl(ORIGINAL_URL);
+        s.setShortCode(code);
+        s.setExpireAt(expireAt);
+        return s;
+    }
+
+    /** Fake DB: save() returns the same object it received. */
+    private void mockSaveReturnsArgument() {
+        when(shortUrlRepo.save(any(ShortUrl.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    private CreateShortUrlRequest request(LocalDateTime expireAt) {
+        return new CreateShortUrlRequest(ORIGINAL_URL, expireAt);
+    }
+
+    // =====================================================================
+    @Nested
+    class GetOriginalUrl {
+
+        @Test
+        void validCode_notExpired_returnsOriginalUrl() {
+            when(shortUrlRepo.findByShortCode("abc123"))
+                    .thenReturn(Optional.of(entity("abc123", LocalDateTime.now().plusDays(1))));
+
+            assertEquals(ORIGINAL_URL, shortUrlService.getOriginalUrl("abc123"));
+        }
+
+        @Test
+        void validCode_noExpiry_returnsOriginalUrl() {
+            when(shortUrlRepo.findByShortCode("abc123"))
+                    .thenReturn(Optional.of(entity("abc123", null)));   // null = never expires
+
+            assertEquals(ORIGINAL_URL, shortUrlService.getOriginalUrl("abc123"));
+        }
+
+        @Test
+        void unknownCode_throwsNotFound() {
+            when(shortUrlRepo.findByShortCode("nope00")).thenReturn(Optional.empty());
+
+            ShortUrlNotFoundException ex = assertThrows(ShortUrlNotFoundException.class,
+                    () -> shortUrlService.getOriginalUrl("nope00"));
+            assertTrue(ex.getMessage().contains("nope00"));
+        }
+
+        @Test
+        void expiredCode_throwsExpired() {
+            when(shortUrlRepo.findByShortCode("abc123"))
+                    .thenReturn(Optional.of(entity("abc123", LocalDateTime.now().minusMinutes(1))));
+
+            assertThrows(ShortUrlExpiredException.class,
+                    () -> shortUrlService.getOriginalUrl("abc123"));
+        }
+    }
+
+    // =====================================================================
+    @Nested
+    class CreateShortUrl {
+
+        @Test
+        void returnsResponseWithGeneratedCodeAndFullShortUrl() {
+            when(codeGenerator.generate()).thenReturn("abc123");
+            mockSaveReturnsArgument();
+
+            ShortUrlResponse res = shortUrlService.createShortUrl(request(null));
+
+            assertEquals("abc123", res.shortCode());
+            assertEquals(BASE_URL + "/abc123", res.shortUrl());
+            assertEquals(ORIGINAL_URL, res.originalUrl());
+        }
+
+        @Test
+        void savesEntityWithCorrectValues() {
+            LocalDateTime expiry = LocalDateTime.now().plusDays(7);
+            when(codeGenerator.generate()).thenReturn("abc123");
+            mockSaveReturnsArgument();
+
+            shortUrlService.createShortUrl(request(expiry));
+
+            // Capture the object passed to save() and inspect it
+            ArgumentCaptor<ShortUrl> captor = ArgumentCaptor.forClass(ShortUrl.class);
+            verify(shortUrlRepo).save(captor.capture());
+            ShortUrl saved = captor.getValue();
+
+            assertEquals(ORIGINAL_URL, saved.getOriginalUrl());
+            assertEquals("abc123", saved.getShortCode());
+            assertEquals(expiry, saved.getExpireAt());
+        }
+
+        @Test
+        void withoutExpireAt_neverExpires() {
+            when(codeGenerator.generate()).thenReturn("abc123");
+            mockSaveReturnsArgument();
+
+            ShortUrlResponse res = shortUrlService.createShortUrl(request(null));
+
+            assertNull(res.expireAt());
+        }
+
+        @Test
+        void withExpireAt_usesUserValue() {
+            LocalDateTime expiry = LocalDateTime.now().plusDays(7);
+            when(codeGenerator.generate()).thenReturn("abc123");
+            mockSaveReturnsArgument();
+
+            ShortUrlResponse res = shortUrlService.createShortUrl(request(expiry));
+
+            assertEquals(expiry, res.expireAt());
+        }
+
+        @Test
+        void codeAlreadyExists_retriesWithNewCode() {
+            when(codeGenerator.generate()).thenReturn("taken1", "free01");
+            when(shortUrlRepo.existsByShortCode("taken1")).thenReturn(true);
+            when(shortUrlRepo.existsByShortCode("free01")).thenReturn(false);
+            mockSaveReturnsArgument();
+
+            ShortUrlResponse res = shortUrlService.createShortUrl(request(null));
+
+            assertEquals("free01", res.shortCode());
+            verify(shortUrlRepo, times(1)).save(any(ShortUrl.class));   // only the free code was saved
+        }
+
+        @Test
+        void raceConditionOnSave_retriesWithNewCode() {
+            when(codeGenerator.generate()).thenReturn("race01", "free01");
+            when(shortUrlRepo.save(any(ShortUrl.class)))
+                    .thenThrow(new DataIntegrityViolationException("duplicate"))   // 1st save fails
+                    .thenAnswer(invocation -> invocation.getArgument(0));         // 2nd save works
+
+            ShortUrlResponse res = shortUrlService.createShortUrl(request(null));
+
+            assertEquals("free01", res.shortCode());
+            verify(shortUrlRepo, times(2)).save(any(ShortUrl.class));
+        }
+
+        @Test
+        void allAttemptsFail_throwsGenerationException() {
+            when(codeGenerator.generate()).thenReturn("taken1");
+            when(shortUrlRepo.existsByShortCode("taken1")).thenReturn(true);
+
+            assertThrows(ShortCodeGenerationException.class,
+                    () -> shortUrlService.createShortUrl(request(null)));
+
+            verify(codeGenerator, times(5)).generate();    // MAX_ATTEMPTS
+            verify(shortUrlRepo, never()).save(any());     // nothing saved
+        }
+    }
+}
