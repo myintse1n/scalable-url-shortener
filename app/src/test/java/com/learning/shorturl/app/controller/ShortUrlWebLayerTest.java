@@ -17,6 +17,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import com.learning.shorturl.app.model.dto.response.ShortUrlResponse;
 import com.learning.shorturl.app.model.dto.response.ShortUrlStatsResponse;
+import com.learning.shorturl.app.model.dto.response.ShortUrlWithQrResponse;
 import com.learning.shorturl.app.service.ShortUrlService;
 import com.learning.shorturl.app.utils.exceptions.ShortCodeGenerationException;
 import com.learning.shorturl.app.utils.exceptions.ShortUrlExpiredException;
@@ -222,6 +223,67 @@ class ShortUrlWebLayerTest {
 
             // /api/urls/... must reach the stats endpoint, never the redirect
             verify(shortUrlService, never()).getOriginalUrl(any());
+        }
+    }
+    
+    // =====================================================================
+    @Nested
+    class CreateShortUrlWithQr {   // POST /api/urls/qr
+
+        @Test
+        void validUrl_returns201WithQrCode() throws Exception {
+            when(shortUrlService.createShortUrlWithQr(any())).thenReturn(new ShortUrlWithQrResponse(
+                    "abc123",
+                    "http://localhost:8080/abc123",
+                    "https://spring.io",
+                    null,
+                    LocalDateTime.of(2026, 12, 7, 16, 0),
+                    "data:image/png;base64,AQID"));
+
+            mockMvc.perform(post("/api/urls/qr")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    { "originalUrl": "https://spring.io" }
+                                    """))
+                    .andExpect(status().isCreated())                                        // 201
+                    .andExpect(header().string("Location", "http://localhost:8080/abc123"))
+                    .andExpect(jsonPath("$.shortCode").value("abc123"))
+                    .andExpect(jsonPath("$.qrCode").value("data:image/png;base64,AQID"));
+        }
+
+        @Test
+        void invalidUrl_returns400_andServiceIsNotCalled() throws Exception {
+            mockMvc.perform(post("/api/urls/qr")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    { "originalUrl": "hello" }
+                                    """))
+                    .andExpect(status().isBadRequest());
+
+            verify(shortUrlService, never()).createShortUrlWithQr(any());
+        }
+
+        @Test
+        void missingUrl_returns400() throws Exception {
+            mockMvc.perform(post("/api/urls/qr")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andExpect(status().isBadRequest());
+
+            verify(shortUrlService, never()).createShortUrlWithQr(any());
+        }
+
+        @Test
+        void codeGenerationFails_returns503() throws Exception {
+            when(shortUrlService.createShortUrlWithQr(any()))
+                    .thenThrow(new ShortCodeGenerationException(5));
+
+            mockMvc.perform(post("/api/urls/qr")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    { "originalUrl": "https://spring.io" }
+                                    """))
+                    .andExpect(status().isServiceUnavailable());                            // 503
         }
     }
 }

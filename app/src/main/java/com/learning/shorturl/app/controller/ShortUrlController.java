@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.learning.shorturl.app.model.dto.request.CreateShortUrlRequest;
 import com.learning.shorturl.app.model.dto.response.ShortUrlResponse;
 import com.learning.shorturl.app.model.dto.response.ShortUrlStatsResponse;
+import com.learning.shorturl.app.model.dto.response.ShortUrlWithQrResponse;
 import com.learning.shorturl.app.service.ShortUrlService;
 
 import jakarta.validation.Valid;
@@ -28,6 +29,15 @@ public class ShortUrlController {
 	@PostMapping
 	public ResponseEntity<ShortUrlResponse> createShortUrl(@Valid @RequestBody CreateShortUrlRequest request){
 		ShortUrlResponse response = shortUrlService.createShortUrl(request);
+		return ResponseEntity
+			.created(URI.create(response.shortUrl()))
+			.body(response);
+	}
+	
+	@PostMapping("/qr")
+	public ResponseEntity<ShortUrlWithQrResponse> createShortUrlWithQr(
+			@Valid @RequestBody CreateShortUrlRequest request) {
+		ShortUrlWithQrResponse response = shortUrlService.createShortUrlWithQr(request);
 		return ResponseEntity
 			.created(URI.create(response.shortUrl()))
 			.body(response);

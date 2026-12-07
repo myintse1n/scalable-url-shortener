@@ -1,6 +1,7 @@
 package com.learning.shorturl.app.service;
 
 import java.time.LocalDateTime;
+import java.util.Base64;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -10,12 +11,14 @@ import org.springframework.transaction.annotation.Transactional;
 import com.learning.shorturl.app.model.dto.request.CreateShortUrlRequest;
 import com.learning.shorturl.app.model.dto.response.ShortUrlResponse;
 import com.learning.shorturl.app.model.dto.response.ShortUrlStatsResponse;
+import com.learning.shorturl.app.model.dto.response.ShortUrlWithQrResponse;
 import com.learning.shorturl.app.model.entity.ShortUrl;
 import com.learning.shorturl.app.repository.ShortUrlRepository;
 import com.learning.shorturl.app.utils.encoder.RandomCodeGenerator;
 import com.learning.shorturl.app.utils.exceptions.ShortCodeGenerationException;
 import com.learning.shorturl.app.utils.exceptions.ShortUrlExpiredException;
 import com.learning.shorturl.app.utils.exceptions.ShortUrlNotFoundException;
+import com.learning.shorturl.app.utils.qrcode.QrCodeGenerator;
 
 import lombok.RequiredArgsConstructor;
 
@@ -24,8 +27,12 @@ import lombok.RequiredArgsConstructor;
 public class ShortUrlService {
 
 	private static final int MAX_ATTEMPTS = 5;
+	private static final int QR_SIZE = 300;
+	private static final String PNG_DATA_URL_PREFIX = "data:image/png;base64,";
+	
 	private final ShortUrlRepository shortUrlRepo;
 	private final RandomCodeGenerator generator;
+	private final QrCodeGenerator qrCodeGenerator;
 	
 	@Value("${app.base-url}")
 	private String baseUrl;
@@ -53,6 +60,17 @@ public class ShortUrlService {
 		}
 		throw new ShortCodeGenerationException(MAX_ATTEMPTS);		
 	}
+	
+	//---------- create with QR ----------
+		public ShortUrlWithQrResponse createShortUrlWithQr(CreateShortUrlRequest shortUrlReq) {
+			ShortUrlResponse response = createShortUrl(shortUrlReq);
+
+			byte[] png = qrCodeGenerator.generatePng(response.shortUrl(), QR_SIZE);
+			
+			String qrCode = PNG_DATA_URL_PREFIX + Base64.getEncoder().encodeToString(png);
+
+			return ShortUrlWithQrResponse.of(response, qrCode);
+		}
 	
 	//---------- redirect ----------
 	@Transactional

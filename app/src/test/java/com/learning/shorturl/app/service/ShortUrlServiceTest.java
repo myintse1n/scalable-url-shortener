@@ -21,12 +21,14 @@ import org.springframework.test.util.ReflectionTestUtils;
 import com.learning.shorturl.app.model.dto.request.CreateShortUrlRequest;
 import com.learning.shorturl.app.model.dto.response.ShortUrlResponse;
 import com.learning.shorturl.app.model.dto.response.ShortUrlStatsResponse;
+import com.learning.shorturl.app.model.dto.response.ShortUrlWithQrResponse;
 import com.learning.shorturl.app.model.entity.ShortUrl;
 import com.learning.shorturl.app.repository.ShortUrlRepository;
 import com.learning.shorturl.app.utils.encoder.RandomCodeGenerator;
 import com.learning.shorturl.app.utils.exceptions.ShortCodeGenerationException;
 import com.learning.shorturl.app.utils.exceptions.ShortUrlExpiredException;
 import com.learning.shorturl.app.utils.exceptions.ShortUrlNotFoundException;
+import com.learning.shorturl.app.utils.qrcode.QrCodeGenerator;
 
 @ExtendWith(MockitoExtension.class)
 class ShortUrlServiceTest {
@@ -39,6 +41,9 @@ class ShortUrlServiceTest {
 
     @Mock
     private RandomCodeGenerator codeGenerator;
+    
+    @Mock
+    private QrCodeGenerator qrCodeGenerator;
 
     @InjectMocks
     private ShortUrlService shortUrlService;
@@ -289,6 +294,60 @@ class ShortUrlServiceTest {
             shortUrlService.createShortUrl(request(null));
 
             verify(shortUrlRepo, never()).incrementClickCount(any());
+        }
+    }
+    
+    // =====================================================================
+    @Nested
+    class CreateShortUrlWithQr {
+
+        @Test
+        void qrIsGeneratedFromShortUrl_notOriginalUrl() {
+            when(codeGenerator.generate()).thenReturn("abc123");
+            mockSaveReturnsArgument();
+            when(qrCodeGenerator.generatePng(anyString(), anyInt())).thenReturn(new byte[] { 1, 2, 3 });
+
+            shortUrlService.createShortUrlWithQr(request(null));
+
+            // Option A: the QR must contain the SHORT link, so scans are counted
+            verify(qrCodeGenerator).generatePng("http://localhost:8080/abc123", 300);
+        }
+
+        @Test
+        void responseContainsShortLinkAndQrAsDataUrl() {
+            when(codeGenerator.generate()).thenReturn("abc123");
+            mockSaveReturnsArgument();
+            when(qrCodeGenerator.generatePng(anyString(), anyInt())).thenReturn(new byte[] { 1, 2, 3 });
+
+            ShortUrlWithQrResponse res = shortUrlService.createShortUrlWithQr(request(null));
+
+            assertEquals("abc123", res.shortCode());
+            assertEquals(BASE_URL + "/abc123", res.shortUrl());
+            assertEquals(ORIGINAL_URL, res.originalUrl());
+            // bytes {1, 2, 3} in Base64 = "AQID"
+            assertEquals("data:image/png;base64,AQID", res.qrCode());
+        }
+
+        @Test
+        void savesTheLinkLikeANormalShortUrl() {
+            when(codeGenerator.generate()).thenReturn("abc123");
+            mockSaveReturnsArgument();
+            when(qrCodeGenerator.generatePng(anyString(), anyInt())).thenReturn(new byte[] { 1 });
+
+            shortUrlService.createShortUrlWithQr(request(null));
+
+            verify(shortUrlRepo, times(1)).save(any(ShortUrl.class));
+        }
+
+        @Test
+        void codeGenerationFails_noQrIsGenerated() {
+            when(codeGenerator.generate()).thenReturn("taken1");
+            when(shortUrlRepo.existsByShortCode("taken1")).thenReturn(true);
+
+            assertThrows(ShortCodeGenerationException.class,
+                    () -> shortUrlService.createShortUrlWithQr(request(null)));
+
+            verify(qrCodeGenerator, never()).generatePng(anyString(), anyInt());
         }
     }
 }
