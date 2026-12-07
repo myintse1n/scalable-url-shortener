@@ -16,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import com.learning.shorturl.app.model.dto.response.ShortUrlResponse;
+import com.learning.shorturl.app.model.dto.response.ShortUrlStatsResponse;
 import com.learning.shorturl.app.service.ShortUrlService;
 import com.learning.shorturl.app.utils.exceptions.ShortCodeGenerationException;
 import com.learning.shorturl.app.utils.exceptions.ShortUrlExpiredException;
@@ -167,6 +168,60 @@ class ShortUrlWebLayerTest {
                     .andExpect(status().isNotFound());
 
             verifyNoInteractions(shortUrlService);
+        }
+        
+        @Test
+        void validCode_callsServiceExactlyOnce() throws Exception {
+            when(shortUrlService.getOriginalUrl("abc123")).thenReturn("https://spring.io");
+
+            mockMvc.perform(get("/abc123"))
+                    .andExpect(status().isFound());
+
+            // One request = one service call = one click counted
+            verify(shortUrlService, times(1)).getOriginalUrl("abc123");
+        }
+    }
+    
+    // =====================================================================
+    @Nested
+    class Stats {   // GET /api/urls/{shortCode}/stats
+
+        @Test
+        void validCode_returns200WithClickCount() throws Exception {
+            when(shortUrlService.getStats("abc123")).thenReturn(new ShortUrlStatsResponse(
+                    "abc123",
+                    "https://spring.io",
+                    3,
+                    null,
+                    LocalDateTime.of(2026, 12, 7, 10, 0)));
+
+            mockMvc.perform(get("/api/urls/abc123/stats"))
+                    .andExpect(status().isOk())                                   // 200
+                    .andExpect(jsonPath("$.shortCode").value("abc123"))
+                    .andExpect(jsonPath("$.originalUrl").value("https://spring.io"))
+                    .andExpect(jsonPath("$.clickCount").value(3));
+        }
+
+        @Test
+        void unknownCode_returns404() throws Exception {
+            when(shortUrlService.getStats("nope00"))
+                    .thenThrow(new ShortUrlNotFoundException("nope00"));
+
+            mockMvc.perform(get("/api/urls/nope00/stats"))
+                    .andExpect(status().isNotFound())                             // 404
+                    .andExpect(jsonPath("$.detail").value("Short URL not found: nope00"));
+        }
+
+        @Test
+        void statsRequest_doesNotTriggerRedirect() throws Exception {
+            when(shortUrlService.getStats("abc123")).thenReturn(new ShortUrlStatsResponse(
+                    "abc123", "https://spring.io", 0, null, LocalDateTime.now()));
+
+            mockMvc.perform(get("/api/urls/abc123/stats"))
+                    .andExpect(status().isOk());
+
+            // /api/urls/... must reach the stats endpoint, never the redirect
+            verify(shortUrlService, never()).getOriginalUrl(any());
         }
     }
 }

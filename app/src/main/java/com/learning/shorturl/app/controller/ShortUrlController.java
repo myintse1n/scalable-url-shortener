@@ -3,6 +3,8 @@ package com.learning.shorturl.app.controller;
 import java.net.URI;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -10,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.learning.shorturl.app.model.dto.request.CreateShortUrlRequest;
 import com.learning.shorturl.app.model.dto.response.ShortUrlResponse;
+import com.learning.shorturl.app.model.dto.response.ShortUrlStatsResponse;
 import com.learning.shorturl.app.service.ShortUrlService;
 
 import jakarta.validation.Valid;
@@ -28,6 +31,12 @@ public class ShortUrlController {
 		return ResponseEntity
 			.created(URI.create(response.shortUrl()))
 			.body(response);
+	}
+	
+	@GetMapping("/{shortCode}/stats")
+	public ResponseEntity<ShortUrlStatsResponse> getStats(@PathVariable String shortCode) {
+		ShortUrlStatsResponse stats = shortUrlService.getStats(shortCode);
+		return ResponseEntity.ok(stats);
 	}
 
 }

@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.learning.shorturl.app.model.dto.request.CreateShortUrlRequest;
 import com.learning.shorturl.app.model.dto.response.ShortUrlResponse;
+import com.learning.shorturl.app.model.dto.response.ShortUrlStatsResponse;
 import com.learning.shorturl.app.model.entity.ShortUrl;
 import com.learning.shorturl.app.repository.ShortUrlRepository;
 import com.learning.shorturl.app.utils.encoder.RandomCodeGenerator;
@@ -29,6 +30,7 @@ public class ShortUrlService {
 	@Value("${app.base-url}")
 	private String baseUrl;
 	
+	//---------- create ----------
 	public ShortUrlResponse createShortUrl(CreateShortUrlRequest shortUrlReq) {
 		
 		for(int attempt = 1 ; attempt <= MAX_ATTEMPTS; attempt ++) {
@@ -43,7 +45,7 @@ public class ShortUrlService {
 			shortUrl.setShortCode(shortCode);
 			
 			try {
-				return toResponse(shortUrlRepo.save(shortUrl));
+				return ShortUrlResponse.to(shortUrlRepo.save(shortUrl),baseUrl);
 			}catch(DataIntegrityViolationException e) {
 				//Race Condition: another request saved the same code
 				//between the exists-check and save -> try a new code
@@ -52,29 +54,33 @@ public class ShortUrlService {
 		throw new ShortCodeGenerationException(MAX_ATTEMPTS);		
 	}
 	
-	@Transactional(readOnly = true)
+	//---------- redirect ----------
+	@Transactional
 	public String getOriginalUrl(String shortCode) {
-		ShortUrl shortUrl = shortUrlRepo.findByShortCode(shortCode)
-				.orElseThrow(()-> new ShortUrlNotFoundException(shortCode));
+		ShortUrl shortUrl = findOrThrow(shortCode);
 		if(isExpired(shortUrl)) {
 			throw new ShortUrlExpiredException(shortCode);
 		}
+		shortUrlRepo.incrementClickCount(shortCode);
 		return shortUrl.getOriginalUrl();
+	}
+	
+	//---------- stats ----------
+	@Transactional(readOnly = true)
+	public ShortUrlStatsResponse getStats(String shortCode) {
+		ShortUrl shortUrl = findOrThrow(shortCode);
+		return ShortUrlStatsResponse.to(shortUrl, baseUrl);
+	}
+	
+	//---------- helpers ----------
+	private ShortUrl findOrThrow(String shortCode) {
+		return shortUrlRepo.findByShortCode(shortCode)
+				.orElseThrow(()-> new ShortUrlNotFoundException(shortCode));
 	}
 	
 	private boolean isExpired(ShortUrl shortUrl) {
 		LocalDateTime expireAt = shortUrl.getExpireAt();
 		return expireAt != null && expireAt.isBefore(LocalDateTime.now());
-	}
+	}	
 	
-	private ShortUrlResponse toResponse(ShortUrl url) {
-		return new ShortUrlResponse(
-				url.getShortCode(),
-				baseUrl + "/" + url.getShortCode(),
-				url.getOriginalUrl(),
-				url.getExpireAt(),
-				url.getCreatedAt()
-				);
-	}
-
 }

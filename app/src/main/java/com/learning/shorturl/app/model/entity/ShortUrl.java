@@ -36,5 +36,7 @@ public class ShortUrl {
 	private LocalDateTime createdAt;
 	
 	private LocalDateTime expireAt;
+	
+	private long clickCount;
 
 }

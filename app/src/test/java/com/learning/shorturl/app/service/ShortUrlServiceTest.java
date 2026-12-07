@@ -17,8 +17,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
+
 import com.learning.shorturl.app.model.dto.request.CreateShortUrlRequest;
 import com.learning.shorturl.app.model.dto.response.ShortUrlResponse;
+import com.learning.shorturl.app.model.dto.response.ShortUrlStatsResponse;
 import com.learning.shorturl.app.model.entity.ShortUrl;
 import com.learning.shorturl.app.repository.ShortUrlRepository;
 import com.learning.shorturl.app.utils.encoder.RandomCodeGenerator;
@@ -105,6 +107,85 @@ class ShortUrlServiceTest {
             assertThrows(ShortUrlExpiredException.class,
                     () -> shortUrlService.getOriginalUrl("abc123"));
         }
+
+        // ---------- click counting ----------
+
+        @Test
+        void validCode_incrementsClickCountOnce() {
+            when(shortUrlRepo.findByShortCode("abc123"))
+                    .thenReturn(Optional.of(entity("abc123", null)));
+
+            shortUrlService.getOriginalUrl("abc123");
+
+            verify(shortUrlRepo, times(1)).incrementClickCount("abc123");
+        }
+
+        @Test
+        void unknownCode_doesNotIncrementClickCount() {
+            when(shortUrlRepo.findByShortCode("nope00")).thenReturn(Optional.empty());
+
+            assertThrows(ShortUrlNotFoundException.class,
+                    () -> shortUrlService.getOriginalUrl("nope00"));
+
+            verify(shortUrlRepo, never()).incrementClickCount(any());
+        }
+
+        @Test
+        void expiredCode_doesNotIncrementClickCount() {
+            when(shortUrlRepo.findByShortCode("abc123"))
+                    .thenReturn(Optional.of(entity("abc123", LocalDateTime.now().minusMinutes(1))));
+
+            assertThrows(ShortUrlExpiredException.class,
+                    () -> shortUrlService.getOriginalUrl("abc123"));
+
+            verify(shortUrlRepo, never()).incrementClickCount(any());
+        }
+    }
+
+    // =====================================================================
+    @Nested
+    class GetStats {
+
+        @Test
+        void validCode_returnsStatsWithClickCount() {
+            ShortUrl s = entity("abc123", null);
+            s.setClickCount(5);
+            when(shortUrlRepo.findByShortCode("abc123")).thenReturn(Optional.of(s));
+
+            ShortUrlStatsResponse stats = shortUrlService.getStats("abc123");
+
+            assertEquals("abc123", stats.shortCode());
+            assertEquals(ORIGINAL_URL, stats.originalUrl());
+            assertEquals(5, stats.clickCount());
+            assertNull(stats.expireAt());
+        }
+
+        @Test
+        void viewingStats_doesNotIncrementClickCount() {
+            when(shortUrlRepo.findByShortCode("abc123"))
+                    .thenReturn(Optional.of(entity("abc123", null)));
+
+            shortUrlService.getStats("abc123");
+
+            verify(shortUrlRepo, never()).incrementClickCount(any());
+        }
+
+        @Test
+        void expiredCode_stillReturnsStats() {
+            when(shortUrlRepo.findByShortCode("abc123"))
+                    .thenReturn(Optional.of(entity("abc123", LocalDateTime.now().minusDays(1))));
+
+            // The owner can still see stats of an expired link (no 410 here)
+            assertDoesNotThrow(() -> shortUrlService.getStats("abc123"));
+        }
+
+        @Test
+        void unknownCode_throwsNotFound() {
+            when(shortUrlRepo.findByShortCode("nope00")).thenReturn(Optional.empty());
+
+            assertThrows(ShortUrlNotFoundException.class,
+                    () -> shortUrlService.getStats("nope00"));
+        }
     }
 
     // =====================================================================
@@ -131,7 +212,6 @@ class ShortUrlServiceTest {
 
             shortUrlService.createShortUrl(request(expiry));
 
-            // Capture the object passed to save() and inspect it
             ArgumentCaptor<ShortUrl> captor = ArgumentCaptor.forClass(ShortUrl.class);
             verify(shortUrlRepo).save(captor.capture());
             ShortUrl saved = captor.getValue();
@@ -139,6 +219,7 @@ class ShortUrlServiceTest {
             assertEquals(ORIGINAL_URL, saved.getOriginalUrl());
             assertEquals("abc123", saved.getShortCode());
             assertEquals(expiry, saved.getExpireAt());
+            assertEquals(0, saved.getClickCount());   // new links start at 0 clicks
         }
 
         @Test
@@ -172,15 +253,15 @@ class ShortUrlServiceTest {
             ShortUrlResponse res = shortUrlService.createShortUrl(request(null));
 
             assertEquals("free01", res.shortCode());
-            verify(shortUrlRepo, times(1)).save(any(ShortUrl.class));   // only the free code was saved
+            verify(shortUrlRepo, times(1)).save(any(ShortUrl.class));
         }
 
         @Test
         void raceConditionOnSave_retriesWithNewCode() {
             when(codeGenerator.generate()).thenReturn("race01", "free01");
             when(shortUrlRepo.save(any(ShortUrl.class)))
-                    .thenThrow(new DataIntegrityViolationException("duplicate"))   // 1st save fails
-                    .thenAnswer(invocation -> invocation.getArgument(0));         // 2nd save works
+                    .thenThrow(new DataIntegrityViolationException("duplicate"))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
 
             ShortUrlResponse res = shortUrlService.createShortUrl(request(null));
 
@@ -196,8 +277,18 @@ class ShortUrlServiceTest {
             assertThrows(ShortCodeGenerationException.class,
                     () -> shortUrlService.createShortUrl(request(null)));
 
-            verify(codeGenerator, times(5)).generate();    // MAX_ATTEMPTS
-            verify(shortUrlRepo, never()).save(any());     // nothing saved
+            verify(codeGenerator, times(5)).generate();
+            verify(shortUrlRepo, never()).save(any());
+        }
+
+        @Test
+        void creatingLink_doesNotIncrementClickCount() {
+            when(codeGenerator.generate()).thenReturn("abc123");
+            mockSaveReturnsArgument();
+
+            shortUrlService.createShortUrl(request(null));
+
+            verify(shortUrlRepo, never()).incrementClickCount(any());
         }
     }
 }
