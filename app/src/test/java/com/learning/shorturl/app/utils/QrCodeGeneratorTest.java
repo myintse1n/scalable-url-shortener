@@ -14,7 +14,7 @@ import com.google.zxing.Result;
 import com.google.zxing.client.j2se.BufferedImageLuminanceSource;
 import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.qrcode.QRCodeReader;
-import com.learning.shorturl.app.utils.qrcode.QrCodeGenerator;
+import com.learning.shorturl.app.utils.generator.QrCodeGenerator;
 
 class QrCodeGeneratorTest {
 

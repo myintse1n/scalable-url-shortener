@@ -14,11 +14,11 @@ import com.learning.shorturl.app.model.dto.response.ShortUrlStatsResponse;
 import com.learning.shorturl.app.model.dto.response.ShortUrlWithQrResponse;
 import com.learning.shorturl.app.model.entity.ShortUrl;
 import com.learning.shorturl.app.repository.ShortUrlRepository;
-import com.learning.shorturl.app.utils.encoder.RandomCodeGenerator;
 import com.learning.shorturl.app.utils.exceptions.ShortCodeGenerationException;
 import com.learning.shorturl.app.utils.exceptions.ShortUrlExpiredException;
 import com.learning.shorturl.app.utils.exceptions.ShortUrlNotFoundException;
-import com.learning.shorturl.app.utils.qrcode.QrCodeGenerator;
+import com.learning.shorturl.app.utils.generator.QrCodeGenerator;
+import com.learning.shorturl.app.utils.generator.RandomCodeGenerator;
 
 import lombok.RequiredArgsConstructor;
 

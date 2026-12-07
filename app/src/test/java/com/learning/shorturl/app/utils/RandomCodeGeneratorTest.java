@@ -8,7 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.learning.shorturl.app.utils.encoder.RandomCodeGenerator;
+import com.learning.shorturl.app.utils.generator.RandomCodeGenerator;
 
 public class RandomCodeGeneratorTest {
 	

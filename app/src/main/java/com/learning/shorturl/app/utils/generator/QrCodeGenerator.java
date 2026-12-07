@@ -1,4 +1,4 @@
-package com.learning.shorturl.app.utils.qrcode;
+package com.learning.shorturl.app.utils.generator;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;

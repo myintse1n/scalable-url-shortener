@@ -1,4 +1,4 @@
-package com.learning.shorturl.app.utils.encoder;
+package com.learning.shorturl.app.utils.generator;
 
 import java.security.SecureRandom;
 
