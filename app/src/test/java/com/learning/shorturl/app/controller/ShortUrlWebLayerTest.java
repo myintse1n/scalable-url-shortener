@@ -19,6 +19,7 @@ import com.learning.shorturl.app.model.dto.response.ShortUrlResponse;
 import com.learning.shorturl.app.model.dto.response.ShortUrlStatsResponse;
 import com.learning.shorturl.app.model.dto.response.ShortUrlWithQrResponse;
 import com.learning.shorturl.app.service.ShortUrlService;
+import com.learning.shorturl.app.utils.exceptions.AlreadyShortUrlException;
 import com.learning.shorturl.app.utils.exceptions.ShortCodeGenerationException;
 import com.learning.shorturl.app.utils.exceptions.ShortUrlExpiredException;
 import com.learning.shorturl.app.utils.exceptions.ShortUrlNotFoundException;
@@ -118,6 +119,19 @@ class ShortUrlWebLayerTest {
                     .andExpect(status().isServiceUnavailable())                                   // 503
                     .andExpect(jsonPath("$.detail")
                             .value("Could not generate a unique short code after 5 attempts."));
+        }
+        
+        @Test
+        void alreadyShortUrl_returns400WithMessage() throws Exception {
+            when(shortUrlService.createShortUrl(any())).thenThrow(new AlreadyShortUrlException());
+
+            mockMvc.perform(post("/api/urls")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    { "originalUrl": "http://localhost:8080/aB3xK9" }
+                                    """))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail").exists());
         }
     }
 

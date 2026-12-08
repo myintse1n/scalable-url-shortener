@@ -22,5 +22,12 @@ public class GlobalExceptionHandler {
 	public ProblemDetail handleGenerationFailure(ShortCodeGenerationException ex) {
 		return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
 	}
+	
+	@ExceptionHandler(AlreadyShortUrlException.class)
+	public ProblemDetail handleAlreadyShortUrl(AlreadyShortUrlException ex) {
+		return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+	}
+	
+	
 
 }

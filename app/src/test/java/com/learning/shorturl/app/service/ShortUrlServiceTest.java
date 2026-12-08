@@ -11,6 +11,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -24,6 +26,7 @@ import com.learning.shorturl.app.model.dto.response.ShortUrlStatsResponse;
 import com.learning.shorturl.app.model.dto.response.ShortUrlWithQrResponse;
 import com.learning.shorturl.app.model.entity.ShortUrl;
 import com.learning.shorturl.app.repository.ShortUrlRepository;
+import com.learning.shorturl.app.utils.exceptions.AlreadyShortUrlException;
 import com.learning.shorturl.app.utils.exceptions.ShortCodeGenerationException;
 import com.learning.shorturl.app.utils.exceptions.ShortUrlExpiredException;
 import com.learning.shorturl.app.utils.exceptions.ShortUrlNotFoundException;
@@ -294,6 +297,22 @@ class ShortUrlServiceTest {
             shortUrlService.createShortUrl(request(null));
 
             verify(shortUrlRepo, never()).incrementClickCount(any());
+        }
+        
+
+        
+        @ParameterizedTest
+        @ValueSource(strings = {
+            "http://localhost:8080/aB3xK9",
+            "https://localhost:8080/aB3xK9",     
+            "HTTP://LOCALHOST:8080/aB3xK9"      
+        })
+        void ownShortLink_isRejected(String url) {
+            assertThrows(AlreadyShortUrlException.class,
+                    () -> shortUrlService.createShortUrl(new CreateShortUrlRequest(url, null)));
+
+            verify(codeGenerator, never()).generate();
+            verify(shortUrlRepo, never()).save(any());
         }
     }
     
